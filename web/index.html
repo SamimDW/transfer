@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Transfer · Houston transit planner</title>
+    <meta
+      name="description"
+      content="Compare Houston bus and rail departures and see what happens to your connection if the first leg runs late."
+    />
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f6f5fc" />
+    <link rel="preload" href="roboto.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @media (prefers-reduced-motion: no-preference) {
+        @view-transition {
+          navigation: auto;
+        }
+      }
+    </style>
+    <link rel="stylesheet" href="transfer.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img alt="" width="38" height="38" src="mark.svg" />Transfer</div>
+      <span class="city"
+        ><svg><use href="icons.svg#location_on" /></svg>Houston, TX</span
+      >
+      <div class="actions">
+        <button id="about" aria-label="How it works">
+          <svg><use href="icons.svg#info" /></svg><span>How it works</span>
+        </button>
+        <button id="share" class="tonal" disabled>
+          <svg><use href="icons.svg#share" /></svg>Share<span> trip</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <section class="planner">
+          <div class="line">
+            <h1>Plan a trip</h1>
+            <button id="examples" disabled>
+              <svg><use href="icons.svg#explore" /></svg>Examples
+            </button>
+          </div>
+          <div class="stop-fields">
+            <button id="from" disabled>
+              <svg><use href="icons.svg#trip_origin" /></svg
+              ><span><small>From</small><b>Loading stops…</b></span>
+            </button>
+            <button id="swap" title="Swap stops" aria-label="Swap stops" disabled>
+              <svg><use href="icons.svg#swap_vert" /></svg>
+            </button>
+            <button id="to" disabled>
+              <svg><use href="icons.svg#location_on" /></svg
+              ><span><small>To</small><b>Loading stops…</b></span>
+            </button>
+          </div>
+          <div class="pair">
+            <label
+              ><small>Travel date</small><input id="date" type="date" required disabled
+            /></label>
+            <label
+              ><small>Leave after</small><input id="leave" type="time" required disabled
+            /></label>
+          </div>
+        </section>
+        <section class="simulation">
+          <div class="line">
+            <label for="delay"
+              ><svg><use href="icons.svg#schedule" /></svg>First leg delay</label
+            ><output id="amount" for="delay">+5 min</output>
+          </div>
+          <div id="delay-track">
+            <input
+              id="delay"
+              type="range"
+              min="0"
+              max="30"
+              value="5"
+              step="1"
+              aria-describedby="deadline"
+              disabled
+            />
+            <span id="cutoff" aria-hidden="true" hidden></span>
+          </div>
+          <div class="line ends"><span>On time</span><span>30 min late</span></div>
+          <label class="line buffer"
+            >Transfer time
+            <select id="buffer" disabled></select>
+          </label>
+          <div id="impact" hidden>
+            <div id="deadline" hidden></div>
+            <div role="status" id="insight"></div>
+          </div>
+        </section>
+        <div class="context">
+          <svg><use href="icons.svg#info" /></svg
+          ><span>Schedule simulation in Houston time. Only the first vehicle runs late.</span>
+        </div>
+      </aside>
+      <section class="results" aria-label="Trip options">
+        <div id="map">
+          <canvas aria-label="Route map" role="img"></canvas>
+          <div id="marker" aria-hidden="true" hidden>
+            <svg><use href="icons.svg#directions_bus" /></svg>
+          </div>
+          <div id="transport" hidden>
+            <button id="play" aria-controls="replay" aria-expanded="false">
+              <svg aria-hidden="true"><use href="icons.svg#play_arrow" /></svg>
+              <span>Play route</span>
+            </button>
+            <div id="sim-clock" hidden>
+              <span>Simulation</span>
+              <time></time>
+            </div>
+          </div>
+          <div id="map-tools">
+            <button id="zoom-in" aria-label="Zoom in" title="Zoom in">
+              <svg><use href="icons.svg#add" /></svg>
+            </button>
+            <button id="zoom-out" aria-label="Zoom out" title="Zoom out">
+              <svg><use href="icons.svg#remove" /></svg>
+            </button>
+            <button id="fit" aria-label="Fit route" title="Fit route">
+              <svg><use href="icons.svg#my_location" /></svg>
+            </button>
+          </div>
+          <button id="map-caption" aria-controls="trips" title="View this trip" disabled>
+            <span>Drawing Houston…</span>
+            <svg aria-hidden="true"><use href="icons.svg#keyboard_arrow_down" /></svg>
+          </button>
+        </div>
+        <section id="replay" aria-label="Route simulation" hidden>
+          <div class="replay-info">
+            <strong id="phase"></strong>
+            <span id="waypoint"></span>
+          </div>
+          <button id="reset" title="Reset simulation" aria-label="Reset simulation">
+            <svg aria-hidden="true"><use href="icons.svg#replay" /></svg>
+          </button>
+          <div id="rail">
+            <div id="track" aria-hidden="true"></div>
+            <input
+              type="range"
+              id="seek"
+              aria-label="Trip progress"
+              min="0"
+              max="1000"
+              step="1"
+              value="0"
+            />
+          </div>
+          <button id="finish" title="Skip to arrival" aria-label="Skip to arrival">
+            <svg aria-hidden="true"><use href="icons.svg#skip_next" /></svg>
+          </button>
+          <span role="status" class="sr" id="announcement"></span>
+        </section>
+        <div class="line options">
+          <h2>Departures</h2>
+          <label
+            ><span class="sr">Sort departures</span
+            ><select id="sort">
+              <option value="arrival">Earliest arrival</option>
+              <option value="start" selected>Earliest departure</option>
+              <option value="duration">Shortest trip</option>
+            </select></label
+          >
+        </div>
+        <div id="status" role="status">Reading the Houston timetable…</div>
+        <div id="trips"></div>
+        <button id="more" class="tonal" hidden></button>
+      </section>
+    </main>
+    <footer>
+      <span
+        >Route and arrival data provided by permission of
+        <a href="https://api-portal.ridemetro.org/">METRO</a>*</span
+      ><span
+        >Roads and water ·
+        <a
+          href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html"
+          >U.S. Census Bureau</a
+        ></span
+      >
+      <small
+        >* METRO is the registered trademark of the Metropolitan Transit Authority of Harris County,
+        Texas.</small
+      >
+    </footer>
+    <dialog id="sheet">
+      <div class="line">
+        <h2 id="sheet-title"></h2>
+        <button aria-label="Close" id="close">
+          <svg><use href="icons.svg#close" /></svg>
+        </button>
+      </div>
+      <div id="sheet-body"></div>
+    </dialog>
+    <div id="snack" role="status" hidden></div>
+  </body>
+</html>

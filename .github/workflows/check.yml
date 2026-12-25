@@ -1,0 +1,25 @@
+name: Check Transfer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check browser modules
+        run: |
+          for file in web/*.mjs; do node --check "$file"; done
+          python3 -m compileall -q scripts
+      - name: Run regression tests
+        run: node --test tests/*.test.mjs
