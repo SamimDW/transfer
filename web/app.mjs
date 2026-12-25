@@ -467,7 +467,7 @@ $('about').onclick = () =>
       calendarDate($('date').min) +
       ' to ' +
       calendarDate($('date').max) +
-      '. A −1 marks the previous day. A +1 marks the next day. Connections must depart within 24 hours of your search time. Trips beyond the snapshot may be missing. The map uses scheduled paths over Harris County roads.</p><p><a href="https://api-portal.ridemetro.org/" target="_blank" rel="noopener">Houston timetable source</a> · <a href="https://github.com/Samim-LTD/transfer" target="_blank" rel="noopener">View on GitHub</a></p>',
+      '. A −1 marks the previous day. A +1 marks the next day. Connections must depart within 24 hours of your search time. Trips beyond the snapshot may be missing. The map uses scheduled paths over Harris County roads.</p><p><a href="https://api-portal.ridemetro.org/" target="_blank" rel="noopener">Houston timetable source</a> · <a href="https://github.com/SamimDW/transfer" target="_blank" rel="noopener">View on GitHub</a></p>',
   );
 $('examples').onclick = () => {
   const samples = [

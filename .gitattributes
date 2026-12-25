@@ -1,0 +1,12 @@
+# The offline cache uses hashes of the exact files served by the browser.
+web/**/*.html text eol=lf
+web/**/*.json text eol=lf
+web/**/*.js text eol=lf
+web/**/*.mjs text eol=lf
+web/**/*.css text eol=lf
+web/**/*.svg text eol=lf
+web/**/*.txt text eol=lf
+web/**/*.wasm binary
+web/**/*.bin binary
+web/**/*.wav binary
+web/**/*.glb binary

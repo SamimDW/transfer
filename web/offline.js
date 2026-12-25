@@ -23,7 +23,7 @@ const files = [
 ];
 const scope = self.registration.scope;
 const prefix = 'transfer:' + scope + ':';
-const cacheName = prefix + '7c10029889cb6d68';
+const cacheName = prefix + '321673d8d1f20e3d';
 const urls = new Set(files.map((file) => new URL(file, scope).href));
 
 self.addEventListener('install', (event) => {

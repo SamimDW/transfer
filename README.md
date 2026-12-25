@@ -1,86 +1,91 @@
 # Transfer
 
-Find the Houston departure that still gets you there on time when your first bus runs late. Explore 8,804 stops and 21,878 scheduled trips in your browser. Delays are simulated using a fixed timetable.
+**How late can the first bus run before you miss the next one?** Transfer compares direct rides and one-transfer journeys in Houston. It searches a fixed METRO timetable in your browser, then recomputes the fastest arrival for each departure with a delay you choose.
 
-[Plan a trip](https://samimdawood.dev/assets/transfer/) · [Read the case study](https://samimdawood.dev/projects/transfer/)
+[Plan a trip](https://samimdawood.dev/assets/transfer/) · [Read the case study](https://samimdawood.dev/projects/transfer/) · [Explore the routing code](web/router.mjs)
 
-<img src="web/route.svg" width="780" alt="Route 2 from Bellaire and Route 75 from Mission Bend">
+[![Routes 2 and 75 from Bellaire through Mission Bend, drawn from the bundled schedule and map data](web/route.svg)](https://samimdawood.dev/assets/transfer/#from=74&to=7884&date=2026-12-28&mode=leave&leave=14%3A00&delay=3&buffer=2&trip=12051046-25)
 
-Route and arrival data provided by permission of METRO*. [Data sources and credits](#sources)
+Route and arrival data provided by permission of METRO*. [Sources and credits](#sources-and-credits)
+
+## Try the two-minute connection
+
+On Monday, December 28, 2026, the 2:21 PM bus from Bellaire Transit Center connects to Route 75 at Mission Bend. Allow two minutes to change buses. Open either row to replay the same departure.
+
+| Delay on the first bus | Route 75 departure | Final arrival |
+| --- | --- | --- |
+| [2 minutes](https://samimdawood.dev/assets/transfer/#from=74&to=7884&date=2026-12-28&mode=leave&leave=14%3A00&delay=2&buffer=2&trip=12051046-25) | 3:14 PM | 3:38 PM |
+| [3 minutes](https://samimdawood.dev/assets/transfer/#from=74&to=7884&date=2026-12-28&mode=leave&leave=14%3A00&delay=3&buffer=2&trip=12051046-25) | 4:18 PM | 4:43 PM |
+
+The slider moves in whole minutes. The [regression test](tests/transfer.test.mjs) checks the exact boundary. At **2 minutes and 1 second**, the passenger misses the connection. The next bus leaves 64 minutes later and takes one minute longer.
+
+- [Make a 3:40 PM deadline](https://samimdawood.dev/assets/transfer/#from=74&to=7884&date=2026-12-28&mode=arrive&leave=15%3A40&delay=5&buffer=2). With a five-minute delay, leaving at 2:05 PM preserves the 3:38 PM arrival.
+- [Try a different transfer stop](https://samimdawood.dev/assets/transfer/#from=74&to=11025&date=2026-12-28&mode=leave&leave=14%3A00&delay=5&buffer=2&trip=12058937-30). On the 2:10 PM departure, compare **On time** with **+5 min delay**. Changing from Route 49 to Route 4 instead of Route 68 limits the arrival delay to two minutes.
 
 ## Run locally
 
-Serve the `web/` directory from the repository root. No API keys, build or dependency installation is needed.
+Serve the included `web/` directory from the repository root with Python 3. No API key, package install or build step is required.
 
 ```sh
 python3 -m http.server 4175 --bind 127.0.0.1 --directory web
 ```
 
-Open [Transfer](http://127.0.0.1:4175/) in a current browser. Only files inside `web/` are needed for static hosting.
+Open [localhost on port 4175](http://127.0.0.1:4175/) in a browser that supports `DecompressionStream`. On Windows use `py` in place of `python3`.
 
-## What happens if I miss my connection?
+## How the search works
 
-Use the delay slider to compare direct routes and journeys with one transfer. The interface follows Material 3 Expressive and respects reduced motion.
+The bundled snapshot covers **8,804 stops, 120 routes and 21,878 scheduled trips** from August 30, 2026 through January 9, 2027. All times use Houston local time. Check [METRO](https://www.ridemetro.org/) for current service. The delay is a simulation.
 
-The **Change at Mission Bend** example leaves Bellaire Transit Center after 2 PM on Monday, December 28, 2026. With two minutes to change at Mission Bend, the 2:21 PM bus can run two minutes late and catch the 3:14 PM connection. One second beyond that threshold pushes the next departure to 4:18 PM. The ride is a minute longer too, so arrival changes by 65 minutes. For this scenario, leaving on the 2:05 PM bus keeps the earlier arrival.
+1. **Compile the feed.** The [Python compiler](scripts/compile.py) resolves the GTFS service calendar and date exceptions, deduplicates stop sequences and shapes, and stores shared arrival and departure offsets. It writes compressed data files that the browser can read locally.
+2. **Index connections.** The [router](web/router.mjs) sorts connecting departures at each stop. A later express bus can pass an earlier local bus. A backward pass records the best remaining arrival at each position. A binary search then finds the first departure a rider can catch and looks up the fastest arrival from there. The index keeps an alternative on another run so reboarding the original bus cannot erase a delay.
+3. **Compare outcomes.** The router solves each initial departure twice, on schedule and delayed. It can change the transfer stop or choose a direct ride. **Leave after** searches the next 90 minutes. **Arrive by** searches the preceding 24 hours and returns the latest departure that meets the deadline. Service from adjacent dates handles overnight trips.
+4. **Replay the trip.** The [timeline](web/timeline.mjs) finds stop intervals and map segments by binary search. **Play route** follows the scheduled shape, pauses at stops and spreads the delay across the first ride. With reduced motion enabled, **Step route** advances one stop at a time.
 
-## Plan a commute
+Transfers require the same stop ID and the selected buffer. The simulation excludes walking between stops, through-service, fares, cancellations and real-time vehicle data. A search near the end of the snapshot can miss later trips. The [map](web/map.mjs) is illustrative, particularly outside Harris County. The schedule works independently of the map.
 
-- Choose **Now** for the next whole minute in Houston, **Leave after** for the next 90 minutes of departures or **Arrive by** for a deadline. For a deadline the planner searches the preceding 24 hours and picks the latest departure that still arrives on time after the simulated delay. A −1 or +1 marks a different calendar day.
-- In **Examples**, try **Make a 3:40 PM deadline**. At a two-minute delay the 2:21 PM bus works. At five minutes the last feasible departure is 2:05 PM.
-- In a stop picker, **Find stops near me** uses your device location only when requested. It lists up to 12 active stops within three miles using straight-line distance. Verify the boarding direction. Walking time is excluded.
-- Use the bookmark next to **Plan a trip**. **Saved** holds up to 32 trips in this browser. Choose **Use today** to rerun the search with the same stops, time and settings. Opening the original keeps its date and chosen departure.
-- Expand a departure to see intermediate stops or select **Add to calendar**. Open the downloaded `.ics` file in a calendar app. The file contains the displayed itinerary in Houston time converted to UTC, the transfer and a share link. Delayed itineraries carry a simulation label. Check [METRO](https://www.ridemetro.org/) for current service changes.
+## Save and share a commute
 
-When **Available offline** appears, you can reopen the app in this browser without a connection. The service worker caches a fixed set of public files under this app’s path. It prefers the network when connected. Clearing site data removes the offline copy.
+Search by stop name, stop ID or route, such as `Bellaire TC`, `#74` or `route 75 Mission Bend`. **Find stops near me** requests location only when selected. It ranks up to 12 active stops within three miles on the device. Distances are straight-line estimates.
 
-If you change a file in the offline set, run `node tests/offline.test.mjs --update` before publishing. The test checks the release fingerprint and the list of client modules.
+**Saved** keeps up to 32 trips in this browser. **Use today** reruns a search with the saved settings. **Share trip** includes the selected stops, date, time and comparison in the URL. **Add to calendar** exports an `.ics` file with the itinerary, simulation label when applicable and a link back to the trip.
 
-## Try a reroute
+After **Available offline** appears, the service worker can reopen the planner without a connection. It caches a fixed set of public files and prefers the network when connected. Clearing site data removes the offline copy and saved trips.
 
-1. Open **Examples** and choose **Switch transfer stops on the 2:10 PM trip**.
-2. Select **On time**. Route 49 connects to Route 68 at West Loop Transit Center and arrives at Texas Medical Center at 2:44 PM.
-3. Select **+5 min delay**. The fastest trip now changes to Route 4 at Beechnut Street and West Loop South. It arrives at 2:46 PM, two minutes later than scheduled.
-4. Choose **View on map**. The map caption takes you back to the itinerary. **Share trip** copies a link with the search, sort order, expanded departure and selected comparison.
+## Test and update the timetable
 
-Search by stop name, stop ID or route number. Try `Bellaire TC`, `#74` or `route 75 Mission Bend`. The arrow keys move between results. Press Enter to select one.
-
-## Replay a trip
-
-Use **Play route** on the map to follow the selected itinerary. Pause, drag the progress bar or use the arrow keys to inspect the route. The striped section marks the transfer wait. **Skip to arrival** jumps to the destination. **Reset simulation** closes playback. With reduced motion enabled, **Step route** starts at the boarding stop and **Next stop** advances one stop at a time. The departure from the transfer stop gets a separate step.
-
-The clock shows simulated Houston time. Each ride plays in 3 to 8.5 seconds, and a transfer wait takes 1.4 to 3.2 seconds. These display lengths do not represent actual travel durations. The marker follows the route shape between scheduled stops and stays put during scheduled dwell times. We spread the selected delay proportionally across the first ride because its exact location is unknown.
-
-The dot on the delay slider marks the first whole minute that breaks the original fastest connection. In the Mission Bend example, try two minutes and then three.
-
-## How it works
-
-- Compile the static GTFS calendar and exceptions into active service IDs for each date. Deduplicate shape and stop sequences, then store shared timing offsets from the first stop. Compressed JSON is shipped as binary files and decompressed locally with DecompressionStream.
-- Take first departures in the half-open 90-minute search window. For routes serving the destination, build a per-stop departure index with the best remaining arrival at each position. Binary search for the first feasible departure and look up the best arrival in that suffix. Faster services can overtake earlier services.
-- Solve twice for each first departure, once on time and once with the delay. Compare their arrival times even if they use different transfer stops or one is direct. On ties, prefer a later initial departure. Direct rides also receive the selected delay. Keep a second choice on a different run so passengers cannot reset a delay by boarding the same trip again.
-- Include overlapping service from adjacent dates inside the snapshot. Connecting departures must be within 24 hours of the search time. The simulation excludes cancellations, fares, walking links, cross-stop transfers, through-service and live predictions.
-- Draw the route using GTFS shape distances over simplified public Harris County streets and water features. Map lines are illustrative, especially beyond Harris County. The timetable remains usable if the map fails.
-- Move an independent vehicle marker over the map. Each animation frame looks up the active stop interval and shape segment by binary search. The map redraws on camera or route changes and when the data arrives.
-
-## Reproduction and checks
-
-Run `node --test tests/*.test.mjs` from the repository root with Node.js 22 or newer. Tests check service exceptions, the delay cutoff, forbidden pickup, overnight departures, stop and route search, same-run transfers, overtaking services, rerouting, shared comparisons and the snapshot itself. Replay checks cover all stop positions in sample trips, waiting, dwell times and interpolation between shape points. Use the checked-in snapshot for the fixed examples and regression suite. An updated feed requires new expected dates, counts, trip IDs and sample times.
-
-Check the latest published timetable with `python3 scripts/refresh.py` using Python 3.11 or newer. The command stages a build and compares the schedule and geometry with the installed files. To install a checked feed locally, use `python3 scripts/refresh.py --write`. It also accepts a local ZIP path. The command rejects expired data, earlier revisions, missing stops and invalid service days. A new feed needs its own examples, regression expectations and cache fingerprint. Review and deploy both binary files together.
-
-To regenerate with Python 3.11 or newer, install pyshp 3.2 and Shapely 2 in a virtual environment. Run both commands from the repository root.
+With Node.js 22 or newer, run the [test suite](tests/) from the repository root.
 
 ```sh
-python scripts/compile.py houston.zip tl_2025_48201_roads.zip tl_2025_48201_areawater.zip
-python scripts/preview.py
+node --test tests/*.test.mjs
 ```
 
-The compiler targets the published Houston feed format with grouped stop times, shape distances, a calendar and date exceptions. A different agency or a feed with frequency-only services may require changes.
+The tests cover the snapshot counts, pickup restrictions, missed connections, overtaking, overnight service, deadlines, map playback, calendar exports and offline cache consistency. Use LF line endings for files in `web/`. The cache fingerprint depends on their exact bytes.
 
-## Sources
+<details>
+<summary>Check a new feed or rebuild the map</summary>
 
-Route and arrival data provided by permission of METRO*. [Agency portal](https://api-portal.ridemetro.org/) and [published feed](https://metro.resourcespace.com/pages/download.php?ref=4835&ext=zip). This build uses August2026IVOMS_20261120, valid August 30, 2026 through January 9, 2027. Feed SHA-256 `8e324c60a0f420f6dd6759c8f3e7acf53b93adf28db2aee7cedae2de283917ad`.
+Use Python 3.11 or newer. The [refresh script](scripts/refresh.py) stages a candidate feed and compares it with the installed timetable. Run it without flags to check for changes, or supply a local GTFS ZIP as its first argument.
 
-* METRO is the registered trademark of the Metropolitan Transit Authority of Harris County, Texas. All rights reserved.
+```sh
+python3 scripts/refresh.py
+```
 
-Roads and water come from U.S. Census Bureau TIGER/Line 2025 [Harris County roads](https://www2.census.gov/geo/tiger/TIGER2025/ROADS/tl_2025_48201_roads.zip) and [area water](https://www2.census.gov/geo/tiger/TIGER2025/AREAWATER/tl_2025_48201_areawater.zip). The Roboto Latin variable font and a subset of Material Symbols Rounded are hosted locally with their license files. The symbol paths were repackaged as an SVG sprite.
+Use `python3 scripts/refresh.py --write` to install a validated timetable. The script checks feed dates, version, service days and stops. Review `schedule.bin` and `lines.bin` together. For a full rebuild, download the three archives linked below and run the following in a virtual environment.
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 scripts/compile.py houston.zip tl_2025_48201_roads.zip tl_2025_48201_areawater.zip
+python3 scripts/preview.py
+```
+
+The compiler expects the Houston feed format, including grouped stop times, shape distances and a service calendar. Check the examples, shared URLs, trip IDs and expected counts against the new feed. After changing cached files, run `node tests/offline.test.mjs --update`, then rerun the suite. Publish the complete `web/` directory together.
+
+</details>
+
+## Sources and credits
+
+- [METRO agency portal](https://api-portal.ridemetro.org/) · [Published GTFS feed](https://metro.resourcespace.com/pages/download.php?ref=4835&ext=zip). The snapshot uses `August2026IVOMS_20261120` with SHA-256 `8e324c60a0f420f6dd6759c8f3e7acf53b93adf28db2aee7cedae2de283917ad`.
+- U.S. Census Bureau TIGER/Line 2025 [Harris County roads](https://www2.census.gov/geo/tiger/TIGER2025/ROADS/tl_2025_48201_roads.zip) and [area water](https://www2.census.gov/geo/tiger/TIGER2025/AREAWATER/tl_2025_48201_areawater.zip).
+- [Roboto](web/roboto-license.txt) and [Material Symbols Rounded](web/material-symbols-license.txt) are hosted locally. The symbols use an SVG sprite.
+
+\* METRO is the registered trademark of the Metropolitan Transit Authority of Harris County, Texas. All rights reserved.
