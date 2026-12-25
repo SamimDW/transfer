@@ -8,6 +8,9 @@
       name="description"
       content="Compare Houston bus and rail departures and see what happens to your connection if the first leg runs late."
     />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="app-192.png" />
+    <script type="module" src="ready.mjs"></script>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#f6f5fc" />
     <link rel="preload" href="roboto.woff2" as="font" type="font/woff2" crossorigin />
@@ -31,6 +34,9 @@
         <button id="about" aria-label="How it works">
           <svg><use href="icons.svg#info" /></svg><span>How it works</span>
         </button>
+        <button id="saved" aria-label="Saved trips" title="Saved trips" disabled>
+          <svg><use href="icons.svg#bookmarks" /></svg><span>Saved</span>
+        </button>
         <button id="share" class="tonal" disabled>
           <svg><use href="icons.svg#share" /></svg>Share<span> trip</span>
         </button>
@@ -41,9 +47,14 @@
         <section class="planner">
           <div class="line">
             <h1>Plan a trip</h1>
-            <button id="examples" disabled>
-              <svg><use href="icons.svg#explore" /></svg>Examples
-            </button>
+            <div class="plan-actions">
+              <button id="save" aria-label="Save trip" title="Save trip" disabled>
+                <svg><use href="icons.svg#bookmark_add" /></svg>
+              </button>
+              <button id="examples" disabled>
+                <svg><use href="icons.svg#explore" /></svg>Examples
+              </button>
+            </div>
           </div>
           <div class="stop-fields">
             <button id="from" disabled>
@@ -58,14 +69,25 @@
               ><span><small>To</small><b>Loading stops…</b></span>
             </button>
           </div>
+          <div id="timing" role="group" aria-label="Trip timing">
+            <button id="leave-now" aria-label="Leave now" disabled>Now</button>
+            <button id="leave-after" aria-pressed="true" disabled>
+              <svg aria-hidden="true"><use href="icons.svg#check" /></svg>Leave after
+            </button>
+            <button id="arrive-by" aria-pressed="false" disabled>
+              <svg aria-hidden="true"><use href="icons.svg#check" /></svg>Arrive by
+            </button>
+          </div>
           <div class="pair">
             <label
               ><small>Travel date</small><input id="date" type="date" required disabled
             /></label>
             <label
-              ><small>Leave after</small><input id="leave" type="time" required disabled
+              ><small id="time-label">Leave after</small
+              ><input id="leave" type="time" required disabled
             /></label>
           </div>
+          <small id="date-warning" role="status" hidden></small>
         </section>
         <section class="simulation">
           <div class="line">
@@ -98,7 +120,12 @@
         </section>
         <div class="context">
           <svg><use href="icons.svg#info" /></svg
-          ><span>Schedule simulation in Houston time. Only the first vehicle runs late.</span>
+          ><span
+            ><b id="coverage"></b> Houston time. Delays are simulated.
+            <a href="https://www.ridemetro.org/" target="_blank" rel="noopener"
+              >Check service</a
+            ></span
+          >
         </div>
       </aside>
       <section class="results" aria-label="Trip options">
@@ -163,8 +190,8 @@
           <label
             ><span class="sr">Sort departures</span
             ><select id="sort">
-              <option value="arrival">Earliest arrival</option>
-              <option value="start" selected>Earliest departure</option>
+              <option value="arrival" id="sort-arrival">Earliest arrival</option>
+              <option value="start" id="sort-start" selected>Earliest departure</option>
               <option value="duration">Shortest trip</option>
             </select></label
           >
@@ -175,6 +202,7 @@
       </section>
     </main>
     <footer>
+      <span id="offline"></span>
       <span
         >Route and arrival data provided by permission of
         <a href="https://api-portal.ridemetro.org/">METRO</a>*</span
@@ -187,7 +215,7 @@
       >
       <small
         >* METRO is the registered trademark of the Metropolitan Transit Authority of Harris County,
-        Texas.</small
+        Texas. All rights reserved.</small
       >
     </footer>
     <dialog id="sheet">

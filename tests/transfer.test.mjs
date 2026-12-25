@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   prepare,
+  nextDeparture,
   query,
   readView,
   search,
@@ -18,6 +19,13 @@ import {
   defaultQuery as q,
 } from '../web/router.mjs';
 import { timeline, sample, pointAt, nextStop } from '../web/timeline.mjs';
+import {
+  leaveNow,
+  nearby,
+  calendarEvent,
+  readSaved,
+  writeSaved,
+} from '../web/commute.mjs';
 import { stopFinder } from '../web/stops.mjs';
 
 function read(name) {
@@ -399,4 +407,207 @@ test('delay marker shows the first whole minute that misses an on-time connectio
   assert.equal(firstMiss({ ...baseline, wait: 32 * 60 }, 2), undefined);
   assert.equal(firstMiss({ ...baseline, wait: 32 * 60 - 1 }, 2), 30);
   assert.equal(firstMiss({}, 2), undefined);
+});
+
+test('arrival deadlines choose the latest feasible departure with the requested delay and buffer', () => {
+  const params = { ...q, mode: 'arrive', leave: '15:40' };
+  const departures = search(d, params);
+  const { baseline, choices, deadline, cutoff } = scenarios(departures, params);
+  assert.equal(time(deadline), '3:40 PM');
+  assert.equal(time(baseline.first.dep), '2:21 PM');
+  assert.equal(cutoff, 3);
+  assert.equal(time(choices[0].first.dep), '2:05 PM');
+  assert.equal(time(choices[0].end), '3:38 PM');
+  assert.ok(
+    choices.every(
+      (trip, i) =>
+        trip.end <= deadline &&
+        trip.first.dep >= deadline - 86400 &&
+        (!i || trip.first.dep <= choices[i - 1].first.dep),
+    ),
+  );
+  assert.equal(new Set(choices.map(tripKey)).size, choices.length);
+  assert.equal(time(compare(departures, { ...params, delay: 2 })[0].first.dep), '2:21 PM');
+  assert.equal(
+    time(compare(departures, { ...params, delay: 0, buffer: 5 })[0].first.dep),
+    '2:05 PM',
+  );
+  const view = { sort: 'start', trip: tripKey(choices[0]), onTime: true };
+  const link = new URLSearchParams(tripLink(params, view).slice(1));
+  assert.deepEqual(query(d, link), params);
+  assert.deepEqual(readView(link), view);
+});
+
+test('the deadline includes exact arrival, excludes one second late and accounts for direct rides', () => {
+  const params = { ...q, mode: 'arrive', to: '11025', leave: '14:46' };
+  const index = search(d, params);
+  const { choices, deadline, cutoff } = scenarios(index, params);
+  assert.equal(choices[0].hub, undefined);
+  assert.equal(time(choices[0].first.dep), '2:22 PM');
+  assert.equal(choices[0].end, deadline);
+  assert.equal(cutoff, 6);
+  assert.ok(compare(index, { ...params, delay: 301 / 60 })[0].first.dep < choices[0].first.dep);
+  // The transfer stop can change if the fallback still meets the deadline.
+  const reroute = choices.find((t) => t.first.run.id === '12058937');
+  assert.equal(reroute.end, deadline);
+  assert.equal(reroute.hub, '6742');
+  assert.equal(reroute.scheduled.hub, '100');
+});
+
+test('an after-midnight deadline can require boarding on the previous calendar date', () => {
+  const params = { ...q, mode: 'arrive', leave: '00:20', date: '2026-12-29' };
+  const [trip] = compare(search(d, params), params);
+  assert.equal(time(trip.first.dep), '11:19 PM −1');
+  assert.equal(time(trip.end), '12:16:01 AM');
+  assert.equal(time(-1), '11:59:59 PM −1');
+  assert.equal(time(-86400), '12:00 AM −1');
+  const plan = timeline(d, trip);
+  assert.equal(sample(plan, 0).clock, trip.first.dep);
+  assert.equal(sample(plan, plan.total).clock, trip.end);
+  const early = { ...params, from: '9590', to: '11025', leave: '00:08' };
+  assert.equal(time(compare(search(d, early), early)[0].first.dep), '12:00:19 AM');
+});
+
+test('the start of a 24-hour lookback includes 24:xx service from two dates back', () => {
+  const graph = prepare({
+    days: { monday: ['m'], tuesday: ['t'], wednesday: ['w'] },
+    times: [[0, 60]],
+    paths: [['a', [['a'], ['b']]]],
+    runs: [
+      ['prior', 'm', '1', '', 0, 86400 + 1800, 0],
+      ['tooEarly', 'm', '1', '', 0, 86400 + 1799, 0],
+    ],
+  });
+  const params = {
+    from: 'a',
+    to: 'b',
+    mode: 'arrive',
+    date: 'wednesday',
+    leave: '00:30',
+    delay: 0,
+    buffer: 2,
+  };
+  const choices = compare(search(graph, params), params);
+  assert.equal(choices.length, 1);
+  assert.equal(choices[0].first.run.id, 'prior');
+  assert.equal(time(choices[0].first.dep), '12:30 AM −1');
+});
+
+test('unavailable timetable dates do not silently restore the default trip', () => {
+  const params = query(d, new URLSearchParams('mode=arrive&date=2027-01-10&leave=09:00'));
+  assert.equal(params.date, '2027-01-10');
+  assert.equal(params.mode, 'arrive');
+  assert.deepEqual(search(d, params), []);
+  assert.equal(stopServices(d, params.date, 'from').size, 0);
+  assert.equal(query(d, new URLSearchParams('mode=bad')).mode, 'leave');
+  const first = { ...params, date: '2026-08-30', leave: '00:10' };
+  assert.deepEqual(compare(search(d, first), first), []);
+});
+
+test('the deadline marker accounts for two buses leaving at the same time', () => {
+  const graph = prepare({
+    days: { day: ['m'] },
+    times: [
+      [0, 600],
+      [0, 180],
+      [0, 120],
+    ],
+    paths: [
+      ['a', [['a'], ['c']]],
+      ['b', [['a'], ['b']]],
+      ['c', [['b'], ['c']]],
+    ],
+    runs: [
+      ['direct', 'm', '1', '', 0, 600, 0],
+      ['other', 'm', '2', '', 1, 600, 1],
+      ['feeder', 'm', '3', '', 2, 1140, 2],
+    ],
+  });
+  const params = {
+    from: 'a',
+    to: 'c',
+    mode: 'arrive',
+    date: 'day',
+    leave: '00:22',
+    delay: 4,
+    buffer: 2,
+  };
+  const index = search(graph, params);
+  const { baseline, choices, cutoff } = scenarios(index, params);
+  assert.equal(baseline.first.run.id, 'direct');
+  assert.equal(choices[0].first.run.id, 'other');
+  assert.equal(cutoff, 5);
+  assert.deepEqual(compare(index, { ...params, delay: 5 }), []);
+});
+
+test('Now follows Houston daylight and standard time, including midnight rollover', () => {
+  assert.deepEqual(leaveNow(new Date('2026-12-26T05:59:02Z')), {
+    date: '2026-12-26',
+    mode: 'leave',
+    leave: '00:00',
+  });
+  assert.deepEqual(leaveNow(new Date('2026-09-08T12:02:00Z')), {
+    date: '2026-09-08',
+    mode: 'leave',
+    leave: '07:02',
+  });
+  assert.equal(leaveNow(new Date('2026-09-08T12:02:01Z')).leave, '07:03');
+});
+test('nearby search ranks the correct direction and excludes distant and inactive stops', () => {
+  const active = stopServices(d, q.date, 'from');
+  const results = nearby(d, active, { longitude: -95.46882, latitude: 29.70571 });
+  assert.equal(results[0].id, '74');
+  assert.ok(results[0].miles < 0.001);
+  assert.equal(results.length, 12);
+  assert.ok(results.every((r, i) => r.routes.length && (!i || r.miles >= results[i - 1].miles)));
+  assert.equal(nearby(d, new Map(), { longitude: -95.46882, latitude: 29.70571 }).length, 0);
+  assert.deepEqual(nearby(d, active, { longitude: 2.3, latitude: 48.85 }), []);
+});
+test('bookmarks retain the selected deadline, comparison and trip without accepting stale stops', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k), setItem: (k, v) => store.set(k, v) };
+  const query = { ...q, leave: '15:40', mode: 'arrive' };
+  const view = { sort: 'duration', trip: '12051045-25', onTime: true };
+  const link = tripLink(query, view);
+  writeSaved([link, '#from=bad&to=74', null, link.replace('from=74', 'from=unknown')], storage);
+  assert.deepEqual(readSaved(d, storage), [{ link, q: query, view }]);
+  assert.throws(() => writeSaved(new Array(33).fill(link), storage), /Remove/);
+  writeSaved([], storage);
+  assert.deepEqual(readSaved(d, storage), []);
+});
+test('calendar export matches the selected trip, second boarding, delay, and local date', () => {
+  const t = compare(index, q)[0];
+  const link = 'https://example.com/' + tripLink(q, { sort: 'start', trip: tripKey(t) });
+  const ics = calendarEvent(d, q, t, link);
+  assert.ok(ics.split('\r\n').every((s) => Buffer.byteLength(s) <= 75));
+  const body = ics.replaceAll('\r\n ', '');
+  assert.ok(body.includes('DTSTART:20261228T200500Z'));
+  assert.ok(body.includes('DTEND:20261228T213800Z'));
+  assert.ok(body.includes('3:14 PM · Route 75'));
+  assert.ok(body.includes('Mission Bend TC (#94)'));
+  assert.ok(body.includes('5 min delay'));
+  assert.ok(body.includes(link));
+  assert.ok(!calendarEvent(d, q, t.scheduled, link).includes('simulated delay'));
+});
+test('calendar export handles the previous day and rejects ambiguous clock changes', () => {
+  const trip = {
+    first: { dep: -600, arr: 300, run: { id: '1', route: '002', head: 'Central' } },
+    at: 300,
+    end: 300,
+  };
+  const file = calendarEvent(d, { ...q, date: '2026-09-04' }, trip, 'https://example.com');
+  assert.ok(file.includes('DTSTART:20260904T045000Z'));
+  assert.ok(file.includes('DTEND:20260904T050500Z'));
+  const dst = { ...trip, first: { ...trip.first, dep: 5400, arr: 9000 }, at: 9000, end: 9000 };
+  assert.throws(() => calendarEvent(d, { ...q, date: '2026-11-01' }, dst, ''), /clock change/);
+});
+
+test('after-hours searches can jump to the next service and respect feed boundaries', () => {
+  const night = { ...q, leave: '01:30' };
+  assert.deepEqual(compare(search(d, night), night), []);
+  const later = nextDeparture(d, night);
+  assert.deepEqual(later, { date: '2026-12-28', leave: '04:45', label: '4:45 AM' });
+  assert.ok(compare(search(d, { ...night, ...later }), night).length > 0);
+  assert.equal(nextDeparture(d, { ...night, leave: '23:59' }).date, '2026-12-29');
+  assert.equal(nextDeparture(d, { ...night, date: '2027-01-10' }), undefined);
 });

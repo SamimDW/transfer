@@ -257,6 +257,46 @@ small {
 #swap:hover svg {
   transform: rotate(180deg);
 }
+#timing {
+  display: grid;
+  grid-template-columns: minmax(44px, 0.64fr) 1.18fr 1fr;
+  gap: 4px;
+  margin-bottom: 9px;
+}
+#timing button {
+  padding: 0 4px;
+  font-size: 0.84rem;
+  gap: 4px;
+  background: var(--surface);
+  color: #4d4768;
+  border-radius: 8px;
+}
+#timing button:first-child {
+  border-radius: 24px 8px 8px 24px;
+}
+#timing button:last-child {
+  border-radius: 8px 24px 24px 8px;
+}
+#timing button:hover {
+  background: var(--tint);
+}
+#timing button[aria-pressed='true'] {
+  border-radius: 24px;
+  color: var(--on);
+  background: var(--primary);
+}
+#timing svg {
+  width: 17px;
+  height: 17px;
+}
+#timing [aria-pressed='false'] svg {
+  display: none;
+}
+#date-warning {
+  margin: 9px 4px 0;
+  color: #88321d;
+  font-size: 0.84rem;
+}
 .pair {
   gap: 8px;
 }
@@ -698,8 +738,17 @@ canvas:active {
 .details .last i.dual {
   border-color: #c14d26;
 }
-.details small {
+.details .leg-info {
   font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.details li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#status button {
+  margin: 10px 0;
 }
 #more {
   width: 100%;
@@ -996,6 +1045,15 @@ dialog::backdrop {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  #timing [aria-pressed='true'] svg {
+    animation: check-in 0.32s var(--move);
+  }
+  @keyframes check-in {
+    from {
+      opacity: 0;
+      transform: scale(0.45) rotate(-25deg);
+    }
+  }
   dialog[open],
   .trip.opening .details,
   .trip.opening .comparison,
@@ -1291,6 +1349,168 @@ dialog::backdrop {
     to {
       transform: scale(1.65);
       opacity: 0;
+    }
+  }
+}
+
+.plan-actions,
+.trip-actions,
+#sheet-body #nearby,
+.saved-trip > div {
+  display: flex;
+  align-items: center;
+}
+.plan-actions {
+  gap: 3px;
+}
+#save {
+  width: 40px;
+  padding: 0;
+}
+#save[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--primary);
+}
+#coverage {
+  font-weight: 570;
+}
+.trip-actions {
+  justify-content: flex-end;
+  gap: 2px;
+  margin: 0 12px 10px;
+}
+.trip-actions button {
+  gap: 6px;
+  font-size: 0.86rem;
+  padding: 0 10px;
+  margin: 0;
+}
+.trip-actions svg {
+  width: 18px;
+}
+.trip-actions [data-calendar] {
+  background: #f8f7ff;
+}
+.calling {
+  margin: 5px 0 14px;
+  color: var(--primary);
+  font-weight: 550;
+}
+.calling summary {
+  cursor: pointer;
+  padding: 5px 0;
+}
+.calling ul {
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow: auto;
+}
+.details .calling li {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  min-height: 0;
+  padding: 0.6em 0;
+  border-top: 1px solid #d8d4f2;
+  color: #514e63;
+  font-weight: 400;
+}
+.details .calling li:before {
+  display: none;
+}
+.details .calling li time {
+  width: auto;
+  color: var(--ink);
+}
+#sheet-body #nearby {
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--primary);
+  margin-top: 6px;
+}
+#geo {
+  display: block;
+  margin: 0 15px 9px;
+}
+#sheet-body .saved-trip {
+  background: #efedfb;
+  border-radius: 18px;
+  margin: 10px 0;
+}
+#sheet-body .saved-trip button small {
+  display: block;
+}
+#sheet-body .saved-trip > div {
+  justify-content: space-between;
+  margin: 0 8px;
+  border-top: 1px solid #dad5f2;
+}
+#sheet-body .saved-trip > div button {
+  width: auto;
+  color: var(--primary);
+  font-size: 0.9rem;
+  padding: 10px;
+}
+#sheet-body .saved-trip [data-remove] {
+  color: #813927;
+}
+#snack {
+  max-width: 90vw;
+  width: max-content;
+  text-align: center;
+  pointer-events: none;
+  z-index: 6;
+}
+@media (min-width: 791px) and (max-height: 820px) {
+  aside {
+    position: static;
+  }
+}
+@media (max-width: 790px) {
+  #saved span {
+    display: none;
+  }
+  #saved {
+    width: 40px;
+    padding: 0;
+  }
+}
+@media (max-width: 410px) {
+  .trip-actions {
+    margin: 0 6px 8px;
+  }
+  .trip-actions button {
+    padding: 0 6px;
+    font-size: 0.8rem;
+  }
+  .plan-actions button,
+  #examples {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 354px) {
+  #share svg {
+    display: none;
+  }
+  .trip-actions button svg {
+    display: none;
+  }
+  #examples svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #save[aria-pressed='true'] svg,
+  .calling[open] ul {
+    animation: save-in 0.26s var(--move);
+  }
+  @keyframes save-in {
+    from {
+      opacity: 0.2;
+      transform: translateY(3px) scale(0.93);
     }
   }
 }

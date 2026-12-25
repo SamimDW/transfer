@@ -1,4 +1,6 @@
-// Times are seconds from the start of the service day (including trips after 24:00).
+// Feed times are seconds from the service date. Search results are relative
+// to the selected calendar date, so they can be negative or beyond 24:00.
+const dayLength = 86400;
 export function prepare(data) {
   const runs = data.paths.map(() => []);
   for (const [id, day, route, head, path, start, at, leave] of data.runs) {
@@ -17,17 +19,19 @@ export function prepare(data) {
 }
 export const number = (id) => id.replace(/^0+(?=\d)/, '');
 export function time(seconds) {
-  const h = Math.floor(seconds / 3600),
-    m = Math.floor(seconds / 60) % 60,
-    s = seconds % 60;
+  const day = Math.floor(seconds / dayLength),
+    clock = seconds - day * dayLength,
+    h = Math.floor(clock / 3600),
+    m = Math.floor(clock / 60) % 60,
+    s = clock % 60;
   const two = (n) => String(n).padStart(2, '0');
   return (
     (h % 12 || 12) +
     ':' +
     two(m) +
     (s ? ':' + two(s) : '') +
-    (h % 24 < 12 ? ' AM' : ' PM') +
-    (h >= 24 ? ' +' + Math.floor(h / 24) : '')
+    (h < 12 ? ' AM' : ' PM') +
+    (day ? (day > 0 ? ' +' : ' −') + Math.abs(day) : '')
   );
 }
 export function duration(seconds) {
@@ -39,6 +43,7 @@ export const defaultQuery = {
   from: '74',
   to: '7884',
   date: '2026-12-28',
+  mode: 'leave',
   leave: '14:00',
   delay: 5,
   buffer: 2,
@@ -49,7 +54,16 @@ export function query(data, params) {
     if (Object.hasOwn(data.stops, params.get(k))) q[k] = params.get(k);
   const d = params.get('date'),
     t = params.get('leave');
-  if (Object.hasOwn(data.days, d)) q.date = d;
+  // Never silently substitute the example date for a valid date outside a
+  // snapshot. A shared trip may have been created against a different feed.
+  if (
+    Object.hasOwn(data.days, d) ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(d) &&
+      Number.isFinite(Date.parse(d)) &&
+      new Date(d).toISOString().slice(0, 10) === d)
+  )
+    q.date = d;
+  if (params.get('mode') === 'arrive') q.mode = 'arrive';
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) q.leave = t;
   for (const k of ['delay', 'buffer'])
     if (params.has(k) && /^\d+$/.test(params.get(k))) {
@@ -90,14 +104,20 @@ function leg(run, i, j) {
   return { run, i, j, dep: run.start + run.leaves[i], arr: run.start + run.arrives[j] };
 }
 
-// The compiled calendar includes every date in order. GTFS may describe
-// 00:20 on Tuesday as 24:20 in Monday's service. Keep a distinct object
-// for each instance of a trip, even if its ID repeats on consecutive days.
-const dayLength = 86400;
+function secondsOfDay(value) {
+  const [h, m] = value.split(':').map(Number);
+  return h * 3600 + m * 60;
+}
+
+// The compiled calendar includes every date in order. Keep a distinct
+// object for each instance of a trip, even when its ID repeats daily.
 function runsInWindow(data, date, start) {
   const dates = Object.keys(data.days);
-  const day = dates.indexOf(date);
-  const services = [-1, 0, 1].map((offset) => ({
+  const day = dates.indexOf(date),
+    startDay = Math.floor(start / dayLength);
+  // A window starting yesterday at 00:20 can include a 24:20 trip
+  // from the day before yesterday.
+  const services = [startDay - 1, startDay, startDay + 1].map((offset) => ({
     active: new Set(data.days[dates[day + offset]]),
     shift: offset * dayLength,
   }));
@@ -117,6 +137,7 @@ function runsInWindow(data, date, start) {
 
 // Identically named stops can be on opposite sides of a street.
 export function stopServices(data, date, field) {
+  if (!Object.hasOwn(data.days, date)) return new Map();
   const runsFor = runsInWindow(data, date, 0);
   const labels = new Map();
   const boarding = field === 'from';
@@ -139,10 +160,11 @@ export function stopServices(data, date, field) {
 // Create a connection index only for paths serving the two requested stops.
 // A later departure may overtake a local service, so retain the best arrival
 // over each suffix instead of blindly choosing the first connection.
-export function search(data, { from, to, date, leave }) {
-  if (from === to || !data.days[date]) return [];
-  const [h, m] = leave.split(':').map(Number),
-    start = h * 3600 + m * 60;
+export function search(data, { from, to, date, leave, mode }, horizon = 5400) {
+  if (from === to || !Object.hasOwn(data.days, date)) return [];
+  const clock = secondsOfDay(leave);
+  const start = mode === 'arrive' ? clock - dayLength : clock;
+  const until = mode === 'arrive' ? clock : start + horizon;
   const runsFor = runsInWindow(data, date, start);
   const origins = [],
     inbound = new Map();
@@ -157,7 +179,7 @@ export function search(data, { from, to, date, leave }) {
       if (stops[at][0] === from && !pickup && at < stops.length - 1) {
         for (const run of runs) {
           const t = run.start + run.leaves[at];
-          if (t >= start && t < start + 5400) origins.push({ run, stops, at });
+          if (t >= start && t < until) origins.push({ run, stops, at });
         }
       } else if (stops[at][0] === to && !drop) {
         for (let i = 0; i < at; i++) {
@@ -242,6 +264,25 @@ function byArrival(a, b) {
   return a.end - b.end || b.first.dep - a.first.dep || a.wait - b.wait;
 }
 
+function latestDeparture(a, b) {
+  return b.first.dep - a.first.dep || a.end - b.end || a.wait - b.wait;
+}
+
+// As delay increases, every remaining connection was feasible at a smaller
+// delay too. Search for the first slider step that misses the deadline, even
+// if the rider can switch transfers or take another bus at the same time.
+function firstLate(index, departure, buffer, deadline) {
+  const options = index.filter((changes) => changes[0].first.dep === departure);
+  let low = 1,
+    high = 31;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (options.some((changes) => fastest(changes, buffer, mid)?.end <= deadline)) low = mid + 1;
+    else high = mid;
+  }
+  return low <= 30 ? low : undefined;
+}
+
 // Whole-minute slider positions. The exact cutoff still permits the transfer.
 export function firstMiss(trip, buffer) {
   if (!trip?.second) return;
@@ -249,18 +290,21 @@ export function firstMiss(trip, buffer) {
   if (minutes > 0 && minutes <= 30) return minutes;
 }
 
-export function scenarios(index, { buffer, delay }) {
+export function scenarios(index, { buffer, delay, mode, leave }) {
   const choices = [];
+  const arrive = mode === 'arrive';
+  const deadline = arrive ? secondsOfDay(leave) : Infinity;
+  const rank = arrive ? latestDeparture : byArrival;
   let baseline;
   for (const changes of index) {
     // A delay can move the transfer to a different stop or make staying on
     // board faster. Compare with the fastest original trip from this departure,
     // even when its original transfer is no longer possible.
     const scheduled = fastest(changes, buffer, 0);
-    if (!scheduled) continue;
-    if (!baseline || byArrival(scheduled, baseline) < 0) baseline = scheduled;
+    if (!scheduled || scheduled.end > deadline) continue;
+    if (!baseline || rank(scheduled, baseline) < 0) baseline = scheduled;
     const best = delay === 0 ? scheduled : fastest(changes, buffer, delay);
-    if (!best) continue;
+    if (!best || best.end > deadline) continue;
     choices.push({
       ...best,
       scheduled,
@@ -269,9 +313,27 @@ export function scenarios(index, { buffer, delay }) {
       lost: best.end - scheduled.end,
     });
   }
-  return { baseline, choices: choices.sort(byArrival) };
+  const cutoff =
+    arrive && baseline
+      ? firstLate(index, baseline.first.dep, buffer, deadline)
+      : firstMiss(baseline, buffer);
+  return { baseline, choices: choices.sort(rank), deadline, cutoff };
 }
 
 export function compare(index, params) {
   return scenarios(index, params).choices;
+}
+
+// If the next 90 minutes have no service, find the first feasible boarding
+// later in the same 24-hour search horizon, including after midnight.
+export function nextDeparture(data, params) {
+  const { date, mode, from, to } = params;
+  if (mode === 'arrive' || from === to || !Object.hasOwn(data.days, date)) return;
+  const options = compare(search(data, params, dayLength), params);
+  if (!options.length) return;
+  const earliest = options.reduce((a, b) => (a.first.dep <= b.first.dep ? a : b)).first.dep;
+  const local = new Date(Date.parse(date + 'T00:00Z') + earliest * 1000).toISOString();
+  const next = local.slice(0, 10);
+  if (!Object.hasOwn(data.days, next)) return;
+  return { date: next, leave: local.slice(11, 16), label: time(earliest % dayLength) };
 }
